@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered To-Do List</title>
+    <!-- Use Tailwind CSS for modern, responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use the Inter font -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom styles for hover effects on color circles */
+        .color-circle {
+            width: 2.5rem;
+            height: 2.5rem;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: transform 0.2s, border-color 0.2s;
+        }
+        .color-circle:hover {
+            transform: scale(1.1);
+        }
+        /* Specific hover for the active color */
+        .color-circle.active {
+            border-color: #1f2937;
+        }
+        /* Style for a draggable item */
+        .draggable {
+            cursor: grab;
+        }
+        .dragging {
+            opacity: 0.5;
+            background-color: #e5e7eb;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 md:p-12 lg:p-16 transition-colors duration-500 bg-pink-100">
+
+    <div class="max-w-xl mx-auto bg-white rounded-xl shadow-xl p-6 sm:p-8 md:p-10 border border-gray-200">
+
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">My To-Do List</h1>
+            <p class="text-lg text-gray-500">What do you need to get done?</p>
+        </header>
+
+        <!-- New Task Form -->
+        <section class="mb-8">
+            <form id="todo-form" class="flex flex-col sm:flex-row flex-wrap gap-2">
+                <input type="text" id="task-input" class="flex-1 min-w-[12rem] rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 transition duration-150 ease-in-out p-3 border" placeholder="Add a new task...">
+                <button type="submit" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-150 ease-in-out">
+                    Add
+                </button>
+            </form>
+        </section>
+        
+        <!-- AI Prioritization Section -->
+        <section class="mb-8 text-center">
+            <button id="prioritize-btn" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors duration-150 ease-in-out">
+                Prioritize with AI
+            </button>
+            <div id="ai-suggestion-box" class="mt-4 p-4 bg-yellow-50 rounded-lg border border-yellow-200 text-yellow-800" style="display: none;">
+                <p id="ai-suggestion-text" class="text-sm font-medium"></p>
+                <div id="loading-indicator" class="flex justify-center items-center" style="display: none;">
+                    <div class="w-8 h-8 border-4 border-gray-200 border-t-4 border-t-green-500 rounded-full animate-spin"></div>
+                    <span class="ml-2 text-gray-500">Thinking...</span>
+                </div>
+                <div id="prioritized-list-container" class="mt-4" style="display: none;">
+                    <h4 class="font-bold text-sm mb-2">Prioritized List:</h4>
+                    <ul id="prioritized-list" class="list-decimal text-left pl-6"></ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Customization Section -->
+        <section class="mb-8">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">Customize</h2>
+            <p class="text-sm text-gray-500 mb-2">Choose your theme color:</p>
+            <div id="color-palette" class="flex gap-4">
+                <div class="color-circle bg-pink-300" data-color="pink"></div>
+                <div class="color-circle bg-blue-300" data-color="blue"></div>
+                <div class="color-circle bg-green-300" data-color="green"></div>
+                <div class="color-circle bg-yellow-300" data-color="yellow"></div>
+                <div class="color-circle bg-purple-300" data-color="purple"></div>
+            </div>
+        </section>
+        
+        <!-- Action Buttons Section -->
+        <section class="mb-8 text-center">
+            <button id="clear-all-btn" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors duration-150 ease-in-out">
+                Clear All Tasks
+            </button>
+        </section>
+
+
+        <!-- To-Do List Container -->
+        <section>
+            <ul id="todo-list" class="space-y-3">
+                <!-- Tasks will be dynamically added here -->
+            </ul>
+        </section>
+    </div>
+
+    <!-- JavaScript for functionality -->
+    <script>
+        // Get DOM elements
+        const form = document.getElementById('todo-form');
+        const taskInput = document.getElementById('task-input');
+        const todoList = document.getElementById('todo-list');
+        const prioritizeBtn = document.getElementById('prioritize-btn');
+        const aiSuggestionBox = document.getElementById('ai-suggestion-box');
+        const aiSuggestionText = document.getElementById('ai-suggestion-text');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const colorPalette = document.getElementById('color-palette');
+        const prioritizedListContainer = document.getElementById('prioritized-list-container');
+        const prioritizedList = document.getElementById('prioritized-list');
+        const clearAllBtn = document.getElementById('clear-all-btn');
+
+        let primaryColor = 'pink';
+        let dragSrcEl = null;
+
+        // Function to save tasks to localStorage
+        function saveTasks() {
+            const tasks = Array.from(todoList.children).map(li => {
+                return {
+                    text: li.querySelector('.task-text').textContent,
+                    completed: li.classList.contains('line-through')
+                };
+            });
+            localStorage.setItem('todo-tasks', JSON.stringify(tasks));
+        }
+
+        // Function to load tasks from localStorage
+        function loadTasks() {
+            const tasks = JSON.parse(localStorage.getItem('todo-tasks') || '[]');
+            tasks.forEach(task => {
+                createTaskElement(task.text, task.completed);
+            });
+        }
+
+        // Function to create and append a new task element
+        function createTaskElement(text, isCompleted = false) {
+            const taskElement = document.createElement('li');
+            taskElement.classList.add(
+                'flex', 'items-center', 'justify-between', 'bg-gray-50', 'p-4',
+                'rounded-lg', 'shadow-sm', 'border', 'border-gray-200',
+                'hover:bg-gray-100', 'transition-colors', 'duration-150', 'ease-in-out',
+                'draggable'
+            );
+            taskElement.setAttribute('draggable', true);
+
+            // Toggle classes if the task is completed
+            if (isCompleted) {
+                taskElement.classList.add('line-through', 'text-gray-400', 'bg-gray-200', 'hover:bg-gray-200');
+            }
+
+            // Add a span for the text and a button for deletion
+            taskElement.innerHTML = `
+                <span class="task-text text-gray-800 text-base flex-1">${text}</span>
+                <button class="delete-btn text-gray-400 hover:text-red-500 ml-4 transition-colors duration-150 ease-in-out">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm6 0a1 1 0 112 0v6a1 1 0 11-2 0V8z" clip-rule="evenodd" />
+                    </svg>
+                </button>
+            `;
+
+            // Add a click event listener to the task for editing
+            taskElement.querySelector('.task-text').addEventListener('click', () => {
+                const newText = prompt('Edit your task:', taskElement.querySelector('.task-text').textContent);
+                if (newText !== null && newText.trim() !== '') {
+                    taskElement.querySelector('.task-text').textContent = newText.trim();
+                    saveTasks();
+                }
+            });
+
+            // Add a click event listener to the task to mark it as complete
+            taskElement.addEventListener('click', () => {
+                taskElement.classList.toggle('line-through');
+                taskElement.classList.toggle('text-gray-400');
+                taskElement.classList.toggle('bg-gray-200');
+                taskElement.classList.toggle('hover:bg-gray-200');
+                saveTasks(); // Save tasks after a change
+            });
+            
+            // Add a click event listener to the delete button
+            taskElement.querySelector('.delete-btn').addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevents the parent li click event from firing
+                taskElement.remove();
+                saveTasks(); // Save tasks after a change
+            });
+
+            // Drag and drop event listeners
+            taskElement.addEventListener('dragstart', handleDragStart);
+            taskElement.addEventListener('dragenter', handleDragEnter);
+            taskElement.addEventListener('dragover', handleDragOver);
+            taskElement.addEventListener('dragleave', handleDragLeave);
+            taskElement.addEventListener('drop', handleDrop);
+            taskElement.addEventListener('dragend', handleDragEnd);
+
+            // Append the new task to the list
+            todoList.appendChild(taskElement);
+        }
+
+        // Event listener for form submission
+        form.addEventListener('submit', (e) => {
+            e.preventDefault(); // Prevent the form from submitting
+            const taskText = taskInput.value.trim();
+            if (taskText) {
+                createTaskElement(taskText);
+                taskInput.value = ''; // Clear the input field
+                saveTasks(); // Save tasks after adding a new one
+            }
+        });
+
+        // Event listener for Clear All button
+        clearAllBtn.addEventListener('click', () => {
+            todoList.innerHTML = '';
+            localStorage.setItem('todo-tasks', '[]');
+        });
+        
+        // AI Prioritization
+        prioritizeBtn.addEventListener('click', async () => {
+            const tasks = JSON.parse(localStorage.getItem('todo-tasks') || '[]');
+            
+            // Show loading indicator and hide previous suggestion
+            aiSuggestionBox.style.display = 'block';
+            aiSuggestionText.textContent = '';
+            prioritizedListContainer.style.display = 'none';
+            loadingIndicator.style.display = 'flex';
+            prioritizeBtn.disabled = true;
+
+            if (tasks.length > 0) {
+                try {
+                    // Create the prompt for the AI model
+                    const taskList = tasks.filter(task => !task.completed).map(task => `- ${task.text}`).join('\n');
+                    const prompt = `Based on the following to-do list, provide a prioritized list of tasks. Respond with a JSON object containing a single key "prioritizedTasks" which is an array of strings. The strings should be the task names in order of priority. Do not include any other text.\n\nTo-Do List:\n${taskList}`;
+
+                    let chatHistory = [];
+                    chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+                    const payload = {
+                        contents: chatHistory,
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "OBJECT",
+                                properties: {
+                                    "prioritizedTasks": {
+                                        "type": "ARRAY",
+                                        "items": { "type": "STRING" }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        const jsonText = result.candidates[0].content.parts[0].text;
+                        const parsedJson = JSON.parse(jsonText);
+                        
+                        prioritizedList.innerHTML = '';
+                        parsedJson.prioritizedTasks.forEach(task => {
+                            const listItem = document.createElement('li');
+                            listItem.textContent = task;
+                            prioritizedList.appendChild(listItem);
+                        });
+                        prioritizedListContainer.style.display = 'block';
+                        aiSuggestionText.textContent = 'Here is your prioritized list:';
+                    } else {
+                        aiSuggestionText.textContent = 'Sorry, I could not generate a suggestion at this time.';
+                    }
+                } catch (error) {
+                    aiSuggestionText.textContent = 'An error occurred. Please try again.';
+                    console.error('API call failed:', error);
+                }
+            } else {
+                aiSuggestionText.textContent = 'Add some tasks first to get an AI suggestion!';
+            }
+
+            loadingIndicator.style.display = 'none';
+            prioritizeBtn.disabled = false;
+        });
+
+        // Theme customization logic
+        colorPalette.addEventListener('click', (e) => {
+            const colorElement = e.target.closest('.color-circle');
+            if (colorElement) {
+                const newColor = colorElement.getAttribute('data-color');
+                const oldColor = primaryColor;
+                primaryColor = newColor;
+
+                // Update body background color
+                document.body.className = `p-4 sm:p-8 md:p-12 lg:p-16 transition-colors duration-500 bg-${newColor}-100`;
+
+                // Update all elements with the old color class to the new one
+                document.querySelectorAll(`.bg-${oldColor}-600`).forEach(el => {
+                    el.classList.remove(`bg-${oldColor}-600`);
+                    el.classList.add(`bg-${newColor}-600`);
+                });
+                document.querySelectorAll(`.hover\\:bg-${oldColor}-700`).forEach(el => {
+                    el.classList.remove(`hover:bg-${oldColor}-700`);
+                    el.classList.add(`hover:bg-${newColor}-700`);
+                });
+                document.querySelectorAll(`.focus\\:ring-${oldColor}-500`).forEach(el => {
+                    el.classList.remove(`focus:ring-${oldColor}-500`);
+                    el.classList.add(`focus:ring-${newColor}-500`);
+                });
+                document.querySelectorAll('.color-circle.active').forEach(el => {
+                    el.classList.remove('active');
+                });
+                colorElement.classList.add('active');
+            }
+        });
+        
+        // Drag and drop functions
+        function handleDragStart(e) {
+            this.style.opacity = '0.4';
+            dragSrcEl = this;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/html', this.innerHTML);
+        }
+
+        function handleDragOver(e) {
+            if (e.preventDefault) {
+                e.preventDefault();
+            }
+            e.dataTransfer.dropEffect = 'move';
+            return false;
+        }
+
+        function handleDragEnter(e) {
+            this.classList.add('dragging');
+        }
+
+        function handleDragLeave(e) {
+            this.classList.remove('dragging');
+        }
+
+        function handleDrop(e) {
+            if (e.stopPropagation) {
+                e.stopPropagation();
+            }
+            if (dragSrcEl != this) {
+                dragSrcEl.innerHTML = this.innerHTML;
+                this.innerHTML = e.dataTransfer.getData('text/html');
+                // Re-attach event listeners after innerHTML change
+                rebindEventListeners();
+                saveTasks();
+            }
+            return false;
+        }
+
+        function handleDragEnd(e) {
+            this.style.opacity = '1';
+            todoList.querySelectorAll('li').forEach(item => {
+                item.classList.remove('dragging');
+            });
+        }
+
+        function rebindEventListeners() {
+            // A helper function to re-attach all event listeners on list items
+            const listItems = todoList.querySelectorAll('li');
+            listItems.forEach(item => {
+                // Re-bind delete button
+                const deleteBtn = item.querySelector('.delete-btn');
+                deleteBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    item.remove();
+                    saveTasks();
+                });
+
+                // Re-bind mark as complete
+                item.addEventListener('click', () => {
+                    item.classList.toggle('line-through');
+                    item.classList.toggle('text-gray-400');
+                    item.classList.toggle('bg-gray-200');
+                    item.classList.toggle('hover:bg-gray-200');
+                    saveTasks();
+                });
+
+                // Re-bind edit
+                const textSpan = item.querySelector('.task-text');
+                textSpan.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const newText = prompt('Edit your task:', textSpan.textContent);
+                    if (newText !== null && newText.trim() !== '') {
+                        textSpan.textContent = newText.trim();
+                        saveTasks();
+                    }
+                });
+                
+                // Re-bind drag-and-drop
+                item.addEventListener('dragstart', handleDragStart);
+                item.addEventListener('dragenter', handleDragEnter);
+                item.addEventListener('dragover', handleDragOver);
+                item.addEventListener('dragleave', handleDragLeave);
+                item.addEventListener('drop', handleDrop);
+                item.addEventListener('dragend', handleDragEnd);
+            });
+        }
+
+        // Initial active color selection
+        document.addEventListener('DOMContentLoaded', () => {
+            loadTasks();
+            const initialColorCircle = document.querySelector(`.color-circle[data-color="${primaryColor}"]`);
+            if (initialColorCircle) {
+                initialColorCircle.classList.add('active');
+                document.body.className = `p-4 sm:p-8 md:p-12 lg:p-16 transition-colors duration-500 bg-${primaryColor}-100`;
+            }
+        });
+    </script>
+</body>
+</html>
